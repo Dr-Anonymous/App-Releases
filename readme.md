@@ -19,6 +19,11 @@ Dedicated smart call-redirect app for reception/secondary phone number.
 *   **Release Tag**: `OrthoDirect-v*`
 *   **Update Logic**: Automatic OTA check on startup.
 
+### [OrthoBell](https://github.com/Dr-Anonymous/OrthoBell)
+Smart clinic calling bell / buzzer companion app for clinic secretaries and attendants. Receives real-time alerts with full-screen alarms when a doctor completes a consultation in OrthoLife.
+*   **Release Tag**: `OrthoBell-v*`
+*   **Update Logic**: Automatic OTA check on startup.
+
 ---
 
 ## 🔬 Desktop Tools (Windows)
