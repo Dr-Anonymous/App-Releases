@@ -24,6 +24,28 @@ Smart clinic calling bell / buzzer companion app for clinic secretaries and atte
 *   **Release Tag**: `OrthoBell-v*`
 *   **Update Logic**: Automatic OTA check on startup.
 
+### [LogicRemote](https://github.com/Dr-Anonymous/logic-remote-android)
+Landscape multi-touch Mackie Control Universal (MCU) volume fader controller for Logic Pro and MainStage over local Wi-Fi. Auto-discovers the Mac bridge via mDNS/Bonjour (`_logicbridge._tcp`) with manual IP fallback.
+*   **Release Tag**: `LogicRemote-v*`
+*   **Latest Manifest**: `LogicRemote-Latest` (`latest.json`)
+*   **Companion App**: Pairs with **LogicBridge** on macOS.
+
+---
+
+## 💻 Desktop Tools (macOS)
+
+### [OrthoLife OP (macOS)](https://github.com/Dr-Anonymous/OrthoLife)
+Native universal macOS (`arm64` + `x86_64`) desktop client for OrthoLife OP with menu/dock badge support and background launch monitoring.
+*   **Latest Build**: [Download OrthoLifeOP.zip](https://github.com/Dr-Anonymous/App-Releases/releases/download/OrthoLifeOP-Latest/OrthoLifeOP.zip)
+*   **Release Tag**: `OrthoLifeOP-v*`
+*   **Latest Manifest**: `OrthoLifeOP-Latest` (`latest-op-release.json`)
+
+### [LogicBridge (macOS)](https://github.com/Dr-Anonymous/logic-remote-android)
+Lightweight universal macOS (`arm64` + `x86_64`) menu-bar bridge daemon translating CoreMIDI MCU ports (`LogicRemoteAndroid In` / `LogicRemoteAndroid Out`) to a local WebSocket server (`_logicbridge._tcp`, port `8765`) for **LogicRemote** on Android.
+*   **Latest Build**: [Download LogicBridge.zip](https://github.com/Dr-Anonymous/App-Releases/releases/download/LogicBridge-Latest/LogicBridge.zip)
+*   **Release Tag**: `LogicBridge-v*`
+*   **Latest Manifest**: `LogicBridge-Latest` (`latest-bridge-release.json`)
+
 ---
 
 ## 🔬 Desktop Tools (Windows)
