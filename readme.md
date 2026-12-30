@@ -82,13 +82,6 @@ Dedicated RS-232/TCP analyzer hardware gateway for ASTM 1381/1394 and HL7 v2.x w
 *   **Release Tag**: `LabMachineInterface-v*`
 *   **Latest Release**: [`MachineInterface-Latest`](https://github.com/Dr-Anonymous/App-Releases/releases/tag/MachineInterface-Latest)
 
-### ~~Lab Middleware (Legacy)~~ — Deprecated
-> **Deprecated:** Retained only for existing installations. For new deployments, use the two decoupled, crash-isolated services above: **Supabase Local Edge** (`:3000`) and **Lab Machine Interface** (`:3001`).
-
-*   **Latest Legacy Build**: [Download LIMS.life.zip](https://github.com/Dr-Anonymous/App-Releases/releases/download/Middleware-Latest/LIMS.life.zip)
-*   **Release Tag**: `LabMiddleware-v*`
-*   **Latest Release**: [`Middleware-Latest`](https://github.com/Dr-Anonymous/App-Releases/releases/tag/Middleware-Latest)
-
 ---
 
 ## 🛠 Release Protocol

@@ -1,0 +1,251 @@
+name: Cleanup Old Releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      keep_count:
+        description: "Number of newest versioned releases to keep per active app stream"
+        required: false
+        default: "3"
+        type: string
+      dry_run:
+        description: "Preview deletions without deleting (manual runs only; release runs always delete)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cleanup-releases
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    # Skip if a release event is somehow fired for a non-repo context
+    if: github.event_name != 'release' || github.event.release.draft == false
+
+    steps:
+      - name: Prune old and deprecated releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          KEEP_COUNT: ${{ inputs.keep_count || '3' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from collections import defaultdict
+
+          REPO = os.environ["REPO"]
+          TOKEN = os.environ["GH_TOKEN"]
+          EVENT_NAME = os.environ["EVENT_NAME"]
+          KEEP_COUNT = max(1, int(os.environ.get("KEEP_COUNT", "3")))
+          DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
+
+          API_BASE = f"https://api.github.com/repos/{REPO}"
+          HEADERS = {
+              "Authorization": f"Bearer {TOKEN}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+              "User-Agent": "app-releases-cleanup",
+          }
+
+          # Deprecated streams to delete completely (release + git tag).
+          DEPRECATED_TAGS = {
+              "Middleware-Latest",
+          }
+          DEPRECATED_PREFIXES = (
+              "LabMiddleware-",
+          )
+
+          # Renamed streams: delete only after the replacement *-Latest tag exists.
+          REPLACED_STREAMS = [
+              {
+                  "replacement_latest": "FirstThoughtUploader-Latest",
+                  "old_tags": {"MorningTableUploader-Latest"},
+                  "old_prefixes": ("MorningTableUploader-",),
+              },
+          ]
+
+          VERSION_RE = re.compile(
+              r"^(?P<prefix>.+)-v(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(?:[-+.](?P<rest>.*))?$"
+          )
+          DOWNLOAD_TAG_RE = re.compile(
+              rf"github\.com/{re.escape(REPO)}/releases/download/([^/]+)/"
+          )
+
+
+          def api_request(url: str, method: str = "GET"):
+              req = urllib.request.Request(url, headers=HEADERS, method=method)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  body = resp.read()
+                  return json.loads(body) if body else None, resp.headers
+
+
+          def fetch_all_releases():
+              releases = []
+              page = 1
+              while True:
+                  data, _ = api_request(f"{API_BASE}/releases?per_page=100&page={page}")
+                  if not data:
+                      break
+                  releases.extend(data)
+                  if len(data) < 100:
+                      break
+                  page += 1
+              return releases
+
+
+          def fetch_json_asset(asset_api_url: str):
+              req = urllib.request.Request(
+                  asset_api_url,
+                  headers={
+                      **HEADERS,
+                      "Accept": "application/octet-stream",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return resp.read().decode("utf-8", errors="replace")
+
+
+          def version_sort_key(release):
+              tag = release["tag_name"]
+              m = VERSION_RE.match(tag)
+              ts = release.get("published_at") or release.get("created_at") or ""
+              if m:
+                  return (
+                      int(m.group("major")),
+                      int(m.group("minor")),
+                      int(m.group("patch")),
+                      ts,
+                  )
+              return (0, 0, 0, ts)
+
+
+          def is_deprecated(tag: str, active_tags: set[str]) -> tuple[bool, str]:
+              if tag in DEPRECATED_TAGS or any(tag.startswith(p) for p in DEPRECATED_PREFIXES):
+                  return True, "deprecated"
+              for rule in REPLACED_STREAMS:
+                  if rule["replacement_latest"] in active_tags:
+                      if tag in rule["old_tags"] or any(tag.startswith(p) for p in rule["old_prefixes"]):
+                          return True, f"replaced by {rule['replacement_latest']}"
+              return False, ""
+
+
+          def main():
+              print(f"Repo: {REPO} | Event: {EVENT_NAME} | Keep per stream: {KEEP_COUNT} | Dry run: {DRY_RUN}")
+              releases = fetch_all_releases()
+              print(f"Found {len(releases)} total releases.")
+
+              published = [r for r in releases if not r.get("draft")]
+              all_tags = {r["tag_name"] for r in published}
+
+              # Protect *-Latest tags (unless deprecated) and any versioned tag
+              # referenced inside their manifest JSON assets (e.g. latest.json).
+              protected_tags = set()
+              for r in published:
+                  tag = r["tag_name"]
+                  deprecated, _ = is_deprecated(tag, all_tags)
+                  if deprecated:
+                      continue
+                  if tag.endswith("-Latest"):
+                      protected_tags.add(tag)
+                      for asset in r.get("assets", []):
+                          name = asset.get("name", "")
+                          if name.endswith(".json"):
+                              try:
+                                  text = fetch_json_asset(asset["url"])
+                                  for match in DOWNLOAD_TAG_RE.findall(text):
+                                      referenced_tag = urllib.parse.unquote(match)
+                                      protected_tags.add(referenced_tag)
+                              except Exception as exc:
+                                  print(f"Warning: failed to read manifest {tag}/{name}: {exc}")
+
+              print(f"Protected tags ({len(protected_tags)}): {sorted(protected_tags)}")
+
+              to_delete = []  # (release, reason)
+              groups = defaultdict(list)
+
+              for r in published:
+                  tag = r["tag_name"]
+                  deprecated, dep_reason = is_deprecated(tag, all_tags)
+                  if deprecated:
+                      to_delete.append((r, dep_reason))
+                      continue
+
+                  if tag.endswith("-Latest"):
+                      continue
+
+                  m = VERSION_RE.match(tag)
+                  if not m:
+                      print(f"Skipping unrecognized tag format: {tag}")
+                      continue
+                  groups[m.group("prefix")].append(r)
+
+              for prefix, items in sorted(groups.items()):
+                  items.sort(key=version_sort_key, reverse=True)
+                  kept = items[:KEEP_COUNT]
+                  extras = items[KEEP_COUNT:]
+                  print(
+                      f"Stream {prefix}: total={len(items)}, keep={[r['tag_name'] for r in kept]}"
+                  )
+                  for r in extras:
+                      if r["tag_name"] in protected_tags:
+                          print(f"  Keeping {r['tag_name']} (referenced by *-Latest manifest)")
+                          continue
+                      to_delete.append((r, f"older than newest {KEEP_COUNT} for {prefix}"))
+
+              if not to_delete:
+                  print("Nothing to delete.")
+                  return
+
+              print(f"\nPlanned deletions ({len(to_delete)}):")
+              for r, reason in to_delete:
+                  print(f"  - {r['tag_name']} (id={r['id']}) [{reason}]")
+
+              if DRY_RUN:
+                  print("\nDry run enabled — no releases or tags were deleted.")
+                  return
+
+              errors = 0
+              for r, reason in to_delete:
+                  tag = r["tag_name"]
+                  rel_id = r["id"]
+                  try:
+                      api_request(f"{API_BASE}/releases/{rel_id}", method="DELETE")
+                      print(f"Deleted release {tag} (id={rel_id})")
+                  except urllib.error.HTTPError as exc:
+                      print(f"ERROR deleting release {tag} (id={rel_id}): HTTP {exc.code}")
+                      errors += 1
+                      continue
+
+                  encoded_tag = urllib.parse.quote(tag, safe="")
+                  try:
+                      api_request(f"{API_BASE}/git/refs/tags/{encoded_tag}", method="DELETE")
+                      print(f"Deleted tag {tag}")
+                  except urllib.error.HTTPError as exc:
+                      if exc.code == 404:
+                          print(f"Tag {tag} already absent.")
+                      else:
+                          print(f"ERROR deleting tag {tag}: HTTP {exc.code}")
+                          errors += 1
+
+              if errors:
+                  raise SystemExit(f"Completed with {errors} error(s).")
+              print(f"\nSuccessfully deleted {len(to_delete)} release(s).")
+
+
+          if __name__ == "__main__":
+              main()
+          PY
